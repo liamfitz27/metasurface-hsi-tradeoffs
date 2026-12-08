@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fouriax"
-version = "0.2.0"
+version = "0.2.2"
 description = "Differentiable free-space propagation and Fourier optics in JAX for meta-optics inverse design"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -22,12 +22,6 @@ cuda12 = [
 ]
 examples = [
   "matplotlib>=3.8",
-]
-experiments = [
-  "flax>=0.10",
-  "matplotlib>=3.8",
-  "scikit-learn>=1.5",
-  "scipy>=1.11",
 ]
 test = [
   "matplotlib>=3.8",

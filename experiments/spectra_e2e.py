@@ -808,6 +808,11 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
     cfg.propagation_grids = {}
     propagator = plan_propagation(domain_grid, spectrum, cfg, cfg.propagation_grids)
     plan_propagation(optical_grid, spectrum, cfg, cfg.propagation_grids)  # recorded for reference
+    # The RS transfer stack (3 GB here) reaches the jitted training steps through each
+    # minibatch (`with_stack`), not through the closure: JAX embeds a closed-over array
+    # in every compiled function as a constant, which does not fit a 12 GB GPU.
+    transfer_stack = propagator.precomputed_transfer_stack
+    propagator = dc.replace(propagator, precomputed_transfer_stack=None)
     psf_field_template = fx.Field.plane_wave(grid=optical_grid, spectrum=spectrum)
     sensor_array = fx.DetectorArray(
         detector_grid=sensor_grid,
@@ -827,14 +832,19 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
             max_geometry_params=max_bounds,
         )
 
-    def detector_plane_intensity(raw_params: jnp.ndarray) -> fx.Intensity:
-        """Per-band intensity on the super-pixel's own patch, folded over the F x F domain."""
+    def detector_plane_intensity(raw_params: jnp.ndarray, stack: jnp.ndarray) -> fx.Intensity:
+        """Per-band intensity on the super-pixel's own patch, folded over the F x F domain.
+
+        `stack` is the RS transfer stack (`transfer_stack`).
+        """
         field = build_meta_layer(raw_params).forward(psf_field_template)
         grid = field.grid
         cy, cx = (fold // 2) * grid.ny, (fold // 2) * grid.nx
         data = jnp.zeros(field.data.shape[:-2] + (domain_grid.ny, domain_grid.nx), dtype=field.data.dtype)
         data = data.at[..., cy:cy + grid.ny, cx:cx + grid.nx].set(field.data)
-        out = propagator.forward(fx.Field(data=data, grid=domain_grid, spectrum=field.spectrum))
+        out = dc.replace(propagator, precomputed_transfer_stack=stack).forward(
+            fx.Field(data=data, grid=domain_grid, spectrum=field.spectrum)
+        )
         inten = out.to_intensity().data
         lead = inten.shape[:-2]
         folded = inten.reshape(*lead, fold, grid.ny, fold, grid.nx).sum(axis=(-4, -2))
@@ -864,6 +874,7 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
 
     def measure_batch(
         raw_params: jnp.ndarray,
+        stack: jnp.ndarray,
         batch_spectra: np.ndarray | jnp.ndarray,
         batch_noise_keys: np.ndarray | jnp.ndarray | None,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -872,7 +883,7 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
             batch_spectra = batch_spectra[None, :]
 
         unit_spectral_sensor = normalize_sensor_output(
-            sensor_array.read(detector_plane_intensity(raw_params)).astype(jnp.float32)
+            sensor_array.read(detector_plane_intensity(raw_params, stack)).astype(jnp.float32)
         )
         spectral_sensor = batch_spectra[:, :, None, None] * unit_spectral_sensor[None, :, :, :]
         mono = jnp.sum(spectral_sensor, axis=1)
@@ -892,9 +903,9 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
         )(batch_noise_keys, noise_scale)
         return spectral_sensor, (mono + noise).astype(jnp.float32)
 
-    def sensor_response_matrix(raw_params: jnp.ndarray) -> jnp.ndarray:
+    def sensor_response_matrix(raw_params: jnp.ndarray, stack: jnp.ndarray) -> jnp.ndarray:
         unit_spectral_sensor = normalize_sensor_output(
-            sensor_array.read(detector_plane_intensity(raw_params)).astype(jnp.float32)
+            sensor_array.read(detector_plane_intensity(raw_params, stack)).astype(jnp.float32)
         )
         return unit_spectral_sensor.reshape((spectrum.size, -1)).T
 
@@ -922,17 +933,17 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
     pca_prior_cov = jnp.asarray(np.maximum(pca_explained_variance_np, 1e-6), dtype=jnp.float32)
     preopt_noise_std = max(float(cfg.noise_level), 1e-3)
 
-    def preopt_batch_loss(
-        raw_params: jnp.ndarray,
-        batch_spectra: tuple[np.ndarray | jnp.ndarray] | np.ndarray | jnp.ndarray,
-    ) -> jnp.ndarray:
-        if isinstance(batch_spectra, tuple):
-            if len(batch_spectra) != 1:
-                raise ValueError("pre-optimization expects a single spectra array per minibatch")
-            batch_spectra = batch_spectra[0]
+    def with_stack(batches):
+        """Append `transfer_stack` to each minibatch tuple (see where it is defined)."""
+        for batch in batches:
+            yield (*batch, transfer_stack)
+
+    def preopt_batch_loss(raw_params: jnp.ndarray, batch: tuple) -> jnp.ndarray:
+        """Negative mean D-optimality; `batch` is (spectra, transfer stack)."""
+        batch_spectra, stack = batch
         batch_spectra = jnp.asarray(batch_spectra, dtype=jnp.float32)
         batch_coeffs = (batch_spectra - pca_mean_spectrum[None, :]) @ pca_basis
-        measurement_basis = sensor_response_matrix(raw_params) @ pca_basis
+        measurement_basis = sensor_response_matrix(raw_params, stack) @ pca_basis
         d_opt = jnp.mean(
             jax.vmap(
                 lambda coeffs: fx.analysis.d_optimality(
@@ -960,20 +971,20 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
     )
 
     def preopt_batch_iter(epoch: int):
-        return fx.optim.iter_minibatches(
+        return with_stack(fx.optim.iter_minibatches(
             train,
             batch_size=cfg.preopt_batch_size,
             seed=cfg.seed + epoch,
-        )
+        ))
 
     def preopt_validation(params: jnp.ndarray) -> float:
         losses = [
             float(preopt_batch_loss(params, batch))
-            for batch in fx.optim.iter_minibatches(
+            for batch in with_stack(fx.optim.iter_minibatches(
                 val,
                 batch_size=cfg.preopt_batch_size,
                 shuffle=False,
-            )
+            ))
         ]
         return sum(losses) / len(losses)
 
@@ -994,10 +1005,11 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
     def reconstruct_batch(
         raw_params: jnp.ndarray,
         decoder_params: dict[str, Any],
+        stack: jnp.ndarray,
         batch_spectra: np.ndarray | jnp.ndarray,
         batch_noise_keys: np.ndarray | jnp.ndarray | None,
     ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-        spectral_sensor, mono = measure_batch(raw_params, batch_spectra, batch_noise_keys)
+        spectral_sensor, mono = measure_batch(raw_params, stack, batch_spectra, batch_noise_keys)
         recon = decoder.apply(decoder_params, mono)
         return spectral_sensor, mono, recon
 
@@ -1006,7 +1018,7 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
         decoder_params: dict[str, Any],
         batch: tuple,
     ) -> jnp.ndarray:
-        batch_spectra_raw, batch_noise_keys_raw = batch[0], batch[1]
+        batch_spectra_raw, batch_noise_keys_raw, stack = batch[0], batch[1], batch[-1]
         batch_spectra = jnp.asarray(batch_spectra_raw, dtype=jnp.float32)
         batch_noise_keys = (
             None
@@ -1016,6 +1028,7 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
         _, _, recon = reconstruct_batch(
             optical_params,
             decoder_params,
+            stack,
             batch_spectra,
             batch_noise_keys,
         )
@@ -1051,29 +1064,30 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
     print(f"decoder=resmlp activation={cfg.decoder_activation} hidden_dims={cfg.hidden_dims}")
     print("optimizing...")
 
-    # The third array marks training batches; the loss does not use it.
+    # The third array marks training batches; the loss does not use it. `with_stack`
+    # appends the transfer stack as the last element.
     train_is_train = np.ones(train.shape[0], dtype=np.bool_)
     val_is_train = np.zeros(val.shape[0], dtype=np.bool_)
 
     def batch_iter_fn(epoch: int):
-        return fx.optim.iter_minibatches(
+        return with_stack(fx.optim.iter_minibatches(
             train,
             train_noise_keys,
             train_is_train,
             batch_size=cfg.batch_size,
             seed=cfg.seed + epoch,
-        )
+        ))
 
     def validation_fn(params: dict[str, Any]) -> float:
         losses = [
             float(hybrid_batch_loss(params["optical"], params["decoder"], batch))
-            for batch in fx.optim.iter_minibatches(
+            for batch in with_stack(fx.optim.iter_minibatches(
                 val,
                 val_noise_keys,
                 val_is_train,
                 batch_size=cfg.batch_size,
                 shuffle=False,
-            )
+            ))
         ]
         return sum(losses) / len(losses)
 
@@ -1100,12 +1114,13 @@ def run_experiment(cfg: SpectraE2EConfig) -> SpectraE2EResult:
     preview_spectral_sensor, preview_measurement, preview_recon = reconstruct_batch(
         best_optical_params,
         best_decoder_params,
+        transfer_stack,
         preview_target,
         None,
     )
     preview_mse = float(jnp.mean((preview_recon - preview_target) ** 2))
 
-    optimized_field_psf = detector_plane_intensity(best_optical_params).data.astype(jnp.float32)
+    optimized_field_psf = detector_plane_intensity(best_optical_params, transfer_stack).data.astype(jnp.float32)
     optimized_sensor_psf = normalize_sensor_output(
         sensor_array.read(
             fx.Intensity(data=optimized_field_psf, grid=optical_grid, spectrum=spectrum)

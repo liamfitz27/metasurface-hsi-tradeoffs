@@ -7,13 +7,19 @@ Code for the experiments in
 
 Every optimization and every table number in the paper is produced by a script
 here. The optical model is [fouriax](fouriax/README.md), a differentiable
-wave-optics library in JAX, included unchanged (v0.2.0, commit `2abc4c8`). The
+wave-optics library in JAX, included unchanged (v0.2.2, commit `19b46b4`). The
 paper's runs used earlier fouriax versions with the same optics. With this copy
 the scripts re-evaluate the trained outputs to within $2\times10^{-6}$ (Tables I
-and III). Rerun proxy designs and a shape-sweep case reached the paper's objective
-values to within 0.2 % but not element-identical designs: the optimization
-amplifies float-level differences between library versions (repeated runs in one
-installation were identical). Plotting code is not included: the scripts save
+and III). Full reruns with this code reproduce the paper's numbers closely but
+not exactly: proxy objectives within 0.3 % (mutual information) and 6 % (average
+coherence, less than its spread over seeds), Table II within 0.1 % except the two
+unconstrained $\chi = 1$ rows (+1.0 % and −3.6 %), Table I PSNR within 0.5 dB,
+end-to-end and Fig. 5 validation losses 3–9 % lower, Table III 2–6 % lower. The
+designs themselves differ in detail, because the optimizations amplify float-level
+differences between library versions, and Fig. 5 training on a GPU is not bitwise repeatable
+(repeated proxy runs in one installation were identical). The largest difference is in the natural-DIV2K
+PSF overlaps of Table I (0.80/0.73/0.91 instead of 0.35/0.36/0.92), which depend
+on the weak focused core of the defocused 1.300 µm PSF. Plotting code is not included: the scripts save
 the arrays and numbers the figures show.
 
 | Paper | Scripts |
@@ -62,7 +68,7 @@ validation shards are identical.
 
 ## Paper runs
 
-Runtimes and memory are those of the paper's runs.
+Runtimes and memory are those of the paper's runs unless noted.
 
 ### Fig. 3(a,b): proxy designs and LASSO reconstructions
 
@@ -133,9 +139,14 @@ at $z = 3$ µm, trained with a 5×5 periodic tiling and a scan-line hold-out.
   --table-levels 0.02 0.05 0.1 --noise-sweep 0 0.005 0.01 0.02 0.05 0.1 0.2 0.5
 ```
 
-Training: 37 min on an A100 (34 GB peak GPU memory). On smaller GPUs use
-`--device cpu`: a 1+1-epoch test run on a 12-core CPU took 10 min and 9.5 GB of
-RAM with `--no-plot`, and 28 min and 22 GB with the plots. The crosstalk
+Training: 37 min on an A100 for the paper run (34 GB peak GPU memory, with
+an earlier fouriax). This version needs 6.9 GB: 45 min on an RTX 4080 SUPER (16 GB).
+On smaller GPUs, set `XLA_PYTHON_CLIENT_ALLOCATOR=platform`: with JAX's default
+memory pool, setup fragments the GPU memory and runs out on a 12 GB RTX 3060 (the
+16 GB run above used it too). On a CPU
+(`--device cpu`), a 1+1-epoch test run on a 12-core CPU took 10 min and 9.5 GB of
+RAM with `--no-plot`, and 28 min and 22 GB with the plots (measured with fouriax
+v0.2.0; v0.2.2 makes each CPU training step about 40 % slower). The crosstalk
 evaluation runs on a CPU in about 75 s but needs more than 30 GB of RAM; with
 `--band-chunk 2` it took 40 s and 2.1 GB and reproduced Table III to
 $2\times10^{-6}$ (relative). It writes `crosstalk_report.json`:

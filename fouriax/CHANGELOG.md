@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.2
+
+- Rayleigh–Sommerfeld propagation convolves the wavelengths with `lax.map`
+  instead of an unrolled Python loop. Results are unchanged (identical on CPU
+  in the tests). The gradient of each per-wavelength slice in the old loop was
+  a zero-padded copy of the whole wavelength stack, and on the GPU XLA kept
+  one such copy per wavelength alive: a 94-wavelength 1024² model needed
+  69 GiB per training step. Each wavelength is also checkpointed, so the
+  backward pass recomputes its padded FFT rather than storing one per
+  wavelength: 2.6 GiB per step for that model.
+
+## 0.2.1
+
+- Removed the `experiments` optional-dependency group (flax, scikit-learn and
+  friends). It served research scripts that no longer live in this
+  repository; projects that use fouriax list their own dependencies.
+
 ## 0.2.0
 
 Changes that alter numerical results are marked **(numerics)**.

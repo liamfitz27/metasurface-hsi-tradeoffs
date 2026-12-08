@@ -1244,8 +1244,11 @@ def plot_svd_evolution_all(
     save_dir: Path,
 ) -> Path:
     n_plots = len(z_values_um)
-    rows, cols = 5, 2
-    fig, axes = plt.subplots(rows, cols, figsize=(10, 18), sharex=True, sharey=True)
+    cols = min(2, n_plots)
+    rows = int(np.ceil(n_plots / cols))
+    fig, axes = plt.subplots(
+        rows, cols, figsize=(5.0 * cols, 3.4 * rows), sharex=True, sharey=True, squeeze=False
+    )
     axes_flat = axes.flatten()
 
     for j, z_val in enumerate(z_values_um):
@@ -1269,38 +1272,10 @@ def plot_svd_evolution_all(
     if axes_flat.size > 0:
         axes_flat[0].legend(fontsize=8)
 
-    plt.suptitle("Evolution of Information Capacity with Propagation Distance", fontsize=14)
-    plt.tight_layout()
-    plot_path = save_dir / "svd_evolution_all.png"
-    fig.savefig(plot_path, dpi=150)
-    plt.close(fig)
-    return plot_path
-
-
-def plot_rank_heatmap(
-    *,
-    z_values_um: list[float],
-    cases: list[str],
-    rank_heatmap: np.ndarray,
-    save_dir: Path,
-) -> Path:
-    fig, ax = plt.subplots(figsize=(9, 3.5))
-    image = ax.imshow(rank_heatmap, aspect="auto", cmap="viridis")
-    ax.set_yticks(np.arange(len(cases)))
-    ax.set_yticklabels(cases)
-    ax.set_xticks(np.arange(len(z_values_um)))
-    ax.set_xticklabels(
-        [f"{z:.0f}" if z < 1000 else f"{z / 1000:.1f}mm" for z in z_values_um],
-        rotation=45,
-        ha="right",
-    )
-    ax.set_xlabel("Propagation Distance")
-    ax.set_ylabel("Case")
-    ax.set_title("Effective Rank Heatmap")
-    plt.colorbar(image, ax=ax, label="Effective Rank")
+    fig.suptitle("Evolution of Information Capacity with Propagation Distance", fontsize=12)
     fig.tight_layout()
-    plot_path = save_dir / "effective_rank_heatmap.png"
-    fig.savefig(plot_path, dpi=150)
+    plot_path = save_dir / "svd_evolution_all.png"
+    fig.savefig(plot_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return plot_path
 
@@ -1483,14 +1458,6 @@ def main() -> None:
                     save_dir=save_dir,
                 )
             )
-            plot_paths.append(
-                plot_rank_heatmap(
-                    z_values_um=z_values_um,
-                    cases=cases,
-                    rank_heatmap=rank_heatmap,
-                    save_dir=save_dir,
-                )
-            )
             for path in plot_paths:
                 print(f"saved plot: {path}")
         return
@@ -1536,14 +1503,6 @@ def main() -> None:
                 z_values_um=Z_VALUES_UM,
                 cases=CASES,
                 all_svd_data=all_svd_data,
-                save_dir=save_dir,
-            )
-        )
-        plot_paths.append(
-            plot_rank_heatmap(
-                z_values_um=Z_VALUES_UM,
-                cases=CASES,
-                rank_heatmap=rank_heatmap,
                 save_dir=save_dir,
             )
         )

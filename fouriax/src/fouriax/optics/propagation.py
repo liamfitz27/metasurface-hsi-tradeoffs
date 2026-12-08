@@ -849,26 +849,41 @@ def _rs_propagate_flat(
     is_jones: bool,
     kernel_shape: tuple[int, int],
 ) -> jnp.ndarray:
-    outputs: list[jnp.ndarray] = []
-    for i in range(flat_data.shape[1]):
+    """Convolve each wavelength of `flat_data` with its OTF, one wavelength at a time.
+
+    The wavelengths go through `lax.map` rather than a Python loop over slices: the
+    gradient of a slice is a zero-padded copy of the whole stack, so the unrolled loop
+    kept one full-stack copy per wavelength alive in the backward pass (94 copies,
+    69 GiB, for a 94-band 1024² RS model); `lax.map` stacks the per-band gradients.
+    Each band is checkpointed: the backward pass recomputes its padded FFT instead
+    of storing one per band (5.5 → 2.6 GiB per training step in that model).
+    """
+    n_wavelengths = flat_data.shape[1]
+
+    def propagate_one(args: tuple[jnp.ndarray, jnp.ndarray]) -> jnp.ndarray:
+        wl_input, otf = args
         if is_jones:
-            batch, _, ny, nx = flat_data[:, i].shape
-            wl_input = flat_data[:, i].reshape((batch * flat_data.shape[2], ny, nx))
-            wl_output = fftconvolve_same_with_otf(
-                wl_input,
-                transfer_stack[i],
-                kernel_shape=kernel_shape,
-                axes=(-2, -1),
-            ).reshape((batch, flat_data.shape[2], ny, nx))
-        else:
-            wl_output = fftconvolve_same_with_otf(
-                flat_data[:, i],
-                transfer_stack[i],
+            batch, channels, ny, nx = wl_input.shape
+            jones_output: jnp.ndarray = fftconvolve_same_with_otf(
+                wl_input.reshape((batch * channels, ny, nx)),
+                otf,
                 kernel_shape=kernel_shape,
                 axes=(-2, -1),
             )
-        outputs.append(wl_output)
-    return jnp.stack(outputs, axis=1)
+            return jones_output.reshape((batch, channels, ny, nx))
+        wl_output: jnp.ndarray = fftconvolve_same_with_otf(
+            wl_input,
+            otf,
+            kernel_shape=kernel_shape,
+            axes=(-2, -1),
+        )
+        return wl_output
+
+    outputs = jax.lax.map(
+        jax.checkpoint(propagate_one),
+        (jnp.moveaxis(flat_data, 1, 0), transfer_stack[:n_wavelengths]),
+    )
+    return jnp.moveaxis(outputs, 0, 1)
 
 
 def _resample_2d_to_grid(
