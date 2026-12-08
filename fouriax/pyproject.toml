@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fouriax"
+version = "0.2.0"
+description = "Differentiable free-space propagation and Fourier optics in JAX for meta-optics inverse design"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "fouriax contributors" }]
+dependencies = [
+  "jax>=0.4.30",
+  "numpy>=2.0",
+  "optax>=0.2.3",
+]
+
+[project.optional-dependencies]
+cuda12 = [
+  "jax[cuda12]>=0.4.30; platform_system == 'Linux'",
+]
+examples = [
+  "matplotlib>=3.8",
+]
+experiments = [
+  "flax>=0.10",
+  "matplotlib>=3.8",
+  "scikit-learn>=1.5",
+  "scipy>=1.11",
+]
+test = [
+  "matplotlib>=3.8",
+  "pytest>=8.0",
+  "scipy>=1.11",
+]
+dev = [
+  "jupytext>=1.16",
+  "matplotlib>=3.8",
+  "myst-parser>=4.0",
+  "mypy>=1.10",
+  "pre-commit>=3.7",
+  "pydata-sphinx-theme>=0.16",
+  "pytest>=8.0",
+  "ruff>=0.6",
+  "scipy>=1.11",
+  "sphinx>=8.0",
+]
+docs = [
+  "myst-parser>=4.0",
+  "pydata-sphinx-theme>=0.16",
+  "sphinx>=8.0",
+]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true

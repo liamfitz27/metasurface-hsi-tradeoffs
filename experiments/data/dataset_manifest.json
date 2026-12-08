@@ -1,0 +1,42 @@
+{
+  "div2k": {
+    "source_url": "https://data.vision.ee.ethz.ch/cvl/DIV2K/",
+    "license_note": "The official page states that DIV2K is for academic research and that image copyright remains with the original owners.",
+    "raw_subdirectory": "DIV2K/raw",
+    "files": [
+      {
+        "filename": "DIV2K_train_LR_bicubic_X2.zip",
+        "url": "https://data.vision.ee.ethz.ch/cvl/DIV2K/DIV2K_train_LR_bicubic_X2.zip",
+        "sha256": null
+      },
+      {
+        "filename": "DIV2K_valid_LR_bicubic_X2.zip",
+        "url": "https://data.vision.ee.ethz.ch/cvl/DIV2K/DIV2K_valid_LR_bicubic_X2.zip",
+        "sha256": null
+      }
+    ]
+  },
+  "indian_pines": {
+    "source_url": "https://doi.org/10.4231/R7RX991C",
+    "license_note": "The AVIRIS scene is CC0 at the source (PURR). The .mat files were prepared by the EHU Computational Intelligence Group, whose page returned HTTP 403 in December 2026; the mirror is the Hugging Face dataset danaroth/indian_pines (CC0), pinned to a commit whose files match the checksums.",
+    "raw_subdirectory": "indian_pines",
+    "files": [
+      {
+        "filename": "Indian_pines.mat",
+        "url": "https://www.ehu.eus/ccwintco/uploads/2/22/Indian_pines.mat",
+        "sha256": "fd6498950de76fb68680e335d30dae63f2337be8ba4b3ab8aa8dbb7b36cff273",
+        "mirror_urls": [
+          "https://huggingface.co/datasets/danaroth/indian_pines/resolve/b96c10a26b7e5a51228aabe5ce03ecb24c24321b/Indian_pines.mat"
+        ]
+      },
+      {
+        "filename": "Indian_pines_gt.mat",
+        "url": "https://www.ehu.eus/ccwintco/uploads/c/c4/Indian_pines_gt.mat",
+        "sha256": "65c4687a8ab04f6da4789799bc3bc4f6e88bccac3ed6a2e6ae367e5e6b9e429c",
+        "mirror_urls": [
+          "https://huggingface.co/datasets/danaroth/indian_pines/resolve/b96c10a26b7e5a51228aabe5ce03ecb24c24321b/Indian_pines_gt.mat"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+
+# Run outputs
+experiments/artifacts/
+
+# Downloaded and processed data; only the small inputs below are versioned
+experiments/data/*
+!experiments/data/download_data.py
+!experiments/data/dataset_manifest.json
+!experiments/data/indian_pines/
+experiments/data/indian_pines/*
+!experiments/data/indian_pines/preprocess_indian_pines.py
+!experiments/data/indian_pines/aviris_bands.txt
+!experiments/data/meta_atoms/
+experiments/data/meta_atoms/*
+!experiments/data/meta_atoms/square_pillar_0p7um_cell_sweep_results.npz

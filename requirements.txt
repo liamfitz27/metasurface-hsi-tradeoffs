@@ -1,0 +1,10 @@
+# Installs the bundled fouriax copy and the packages the experiment scripts import.
+# From the repository root:
+#   python -m pip install -r requirements.txt
+# On a CUDA machine install the matching jax build afterwards, e.g. "jax[cuda12]".
+-e ./fouriax
+flax>=0.10
+matplotlib>=3.8
+pillow>=10
+scikit-learn>=1.4
+scipy>=1.11
