@@ -7,26 +7,23 @@ Code for the experiments in
 
 Every optimization and every table number in the paper is produced by a script
 here. The optical model is [fouriax](fouriax/README.md), a differentiable
-wave-optics library in JAX, included unchanged (v0.2.2, commit `19b46b4`). The
-end-to-end designs (Fig. 3(c,d), Table I) and the super-pixel spectrometer
-(Fig. 5, Table III) were trained with this copy, five seeds each (0–4): the
-tables give the mean ± standard deviation over the seeds, and the figures show
-the seed with the lowest validation error. Training on a GPU is not bitwise
+wave-optics library in JAX, included unchanged (v0.2.2, commit `19b46b4`). Every result in the paper was computed with
+this copy. The end-to-end designs (Fig. 3(c,d), Table I) and the
+super-pixel spectrometer (Fig. 5, Table III) were trained with five seeds each
+(0–4): the tables give the mean ± standard deviation over the seeds, and the
+figures show the seed with the lowest validation error. The proxy designs
+(Fig. 3(a,b)) show the best objective of seeds 1–5, and the shape sweep (Fig. 4,
+Table II) is one run per design (seed 42). Training on a GPU is not bitwise
 repeatable, so a rerun of the same seed gives a different design: seed 0 of
 Fig. 5 trained on two GPUs gave validation errors 13 % apart, as much as the
 spread over seeds, and the natural-DIV2K PSF overlaps of Table I range from 0.18
 to 0.87 between seeds. Compare a rerun with the spread in the tables, not with
-one seed. The proxy designs (Fig. 3(a,b)) and the shape sweep (Fig. 4, Table II)
-used earlier fouriax versions with the same optics. They were rerun in full
-with these scripts and fouriax v0.2.0 (this repository's first commit; v0.2.1
-and v0.2.2 change packaging and the GPU memory of the propagation loop, not its
-optics), not with v0.2.2 itself. Those reruns reproduce the paper closely but not
-exactly: proxy objectives within 0.3 % (mutual
-information) and 6 % (average coherence, less than its spread over seeds), Table
-II within 0.1 % except the two unconstrained $\chi = 1$ rows (+1.0 % and −3.6 %).
-These designs differ in detail, because the optimizations amplify float-level
-differences between library versions (repeated proxy runs in one installation
-were identical). Plotting code is not included: the scripts save
+one seed. The optimizations also amplify float-level differences between
+library versions: with fouriax v0.2.0 (this repository's first commit), Table
+II agreed with this copy to 0.03 %, the mutual-information objectives to 0.12 %
+and the average-coherence objectives to 1.8 %; with an earlier, unreleased
+version, Table II differed by up to 3.6 % in its two unconstrained $\chi = 1$
+rows. Plotting code is not included: the scripts save
 the arrays and numbers the figures show.
 
 | Paper | Scripts |
@@ -88,8 +85,9 @@ objective.
 .venv/bin/python experiments/rgb_incoherent_imager_l1_decode.py --artifact-dir <run dir> --device gpu --output-dir <dir>
 ```
 
-About 100 s (average coherence) and 30 s (mutual information) per design, and
-10 s per decode, on an RTX 3060.
+The paper's ten designs (seeds 1–5 of each objective, `--seed`) and their
+decodes took 13 min in all on an A100; on an RTX 3060, about 100 s (average
+coherence) and 30 s (mutual information) per design, and 10 s per decode.
 
 ### Fig. 3(c,d) and Table I: end-to-end designs
 
@@ -131,9 +129,9 @@ done
 .venv/bin/python experiments/shape_sweep_table.py --ladders $OUT --out table_ii.json
 ```
 
-In the paper's runs each $(\text{model}, \chi)$ pair took 2–7 min with four
-sharing an A100 (13.7 GB peak GPU memory for the four); the table takes
-seconds. Table II reports the information score $\sum_i \log(1 + p\sigma_i^2)$
+The paper's runs took 9 and 12 min on one A100 for the nine designs at each
+$C$, eight running at a time (16 GB peak GPU memory for the eight); the table
+takes seconds. Table II reports the information score $\sum_i \log(1 + p\sigma_i^2)$
 and the mean overlap between band PSFs.
 
 ### Fig. 5 and Table III: super-pixel spectrometer
