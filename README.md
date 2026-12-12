@@ -186,8 +186,9 @@ Table III is `table_b`, and the validation MSE in Fig. 5(c) is
 
 ## Trained outputs
 
-The runs behind the paper's figures and tables are archived separately (link to
-follow), as four zip files: `e2e.zip` (318 MB), `superpixel.zip` (77 MB),
+The runs behind the paper's figures and tables are archived on Zenodo,
+[doi:10.5281/zenodo.25132604](https://doi.org/10.5281/zenodo.25132604), as four
+zip files: `e2e.zip` (318 MB), `superpixel.zip` (77 MB),
 `proxy.zip` (14 MB) and `shape_sweep.zip` (4 MB). Unzip them at the root of this
 repository:
 
