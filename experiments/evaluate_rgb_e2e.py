@@ -49,7 +49,8 @@ def parse_args() -> argparse.Namespace:
     runs = parser.add_mutually_exclusive_group(required=True)
     runs.add_argument("--runs", type=Path, nargs="+", help="rgb_e2e_cnn.py run folders")
     runs.add_argument("--from-json", type=Path, default=None,
-                      help="a saved --out file: print its table from the stored per-run values")
+                      help="a saved --out file: print its table from the stored per-run values "
+                      "(with --out, write it again with the table recomputed)")
     parser.add_argument("--noise-levels", type=float, nargs="+", default=[0.005, 0.02, 0.05],
                         help="test noise, relative to the mean measured signal")
     parser.add_argument("--data-root", type=Path, default=REPO_ROOT,
@@ -174,7 +175,13 @@ def main() -> None:
     args = parse_args()
     if args.from_json:
         saved = json.loads(args.from_json.read_text())
-        print_table(table(saved["runs"], saved["noise_levels"]), saved["noise_levels"])
+        rows = table(saved["runs"], saved["noise_levels"])
+        print_table(rows, saved["noise_levels"])
+        if args.out:  # same runs, table recomputed by this version
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(
+                {"noise_levels": saved["noise_levels"], "runs": saved["runs"], "table": rows}, indent=1) + "\n")
+            print("wrote", args.out)
         return
     runs = {}
     for run in args.runs:
