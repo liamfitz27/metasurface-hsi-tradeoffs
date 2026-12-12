@@ -12,16 +12,17 @@ Reported per run and noise level:
   the deviation of pixel p from its band mean (1 for exact color, 0 for a gray result);
 
 and the cosine overlap O_ij = <PSF_i, PSF_j> / (||PSF_i|| ||PSF_j||) of the three sensor
-PSFs (R, G, B = 1.300, 1.130, 1.000 um). Table I's rows are the means over the runs
-(seeds) of each validation set.
+PSFs (R, G, B = 1.300, 1.130, 1.000 um). Table I's rows are the mean and sample
+standard deviation (ddof = 1) over the runs (seeds) of each validation set.
 
-Paper (Table I): the seed 0 and seed 1 runs of each dataset,
+Paper (Table I): seeds 0-4 of each dataset,
 
-    .venv/bin/python experiments/evaluate_rgb_e2e.py --runs <the four run folders> \\
+    .venv/bin/python experiments/evaluate_rgb_e2e.py --runs <the ten run folders> \\
         --out <dir>/table_i.json
 
-About 20 s per run on a laptop CPU. Validation shards are looked up as `--data-root` /
-the run's `valid_npz` (repository-relative in the paper runs).
+About 20-75 s per run on a CPU. Validation shards are looked up as `--data-root` /
+the run's `valid_npz` (repository-relative in the paper runs). `--from-json` prints the
+table again from a saved `--out` file without evaluating.
 """
 
 from __future__ import annotations
@@ -45,8 +46,10 @@ BATCH = 20
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--runs", type=Path, nargs="+", required=True,
-                        help="rgb_e2e_cnn.py run folders")
+    runs = parser.add_mutually_exclusive_group(required=True)
+    runs.add_argument("--runs", type=Path, nargs="+", help="rgb_e2e_cnn.py run folders")
+    runs.add_argument("--from-json", type=Path, default=None,
+                      help="a saved --out file: print its table from the stored per-run values")
     parser.add_argument("--noise-levels", type=float, nargs="+", default=[0.005, 0.02, 0.05],
                         help="test noise, relative to the mean measured signal")
     parser.add_argument("--data-root", type=Path, default=REPO_ROOT,
@@ -127,24 +130,52 @@ def evaluate_run(run: Path, noise_levels: list[float], data_root: Path) -> dict:
     }
 
 
+def mean_sd(values) -> tuple:
+    """Mean and sample standard deviation (ddof = 1; 0 for a single run) along axis 0."""
+    v = np.asarray(values, dtype=np.float64)
+    sd = v.std(axis=0, ddof=1) if len(v) > 1 else np.zeros_like(v[0])
+    return v.mean(axis=0).tolist(), sd.tolist()
+
+
 def table(runs: dict[str, dict], noise_levels: list[float]) -> list[dict]:
     rows = []
     for dataset in dict.fromkeys(r["dataset"] for r in runs.values()):
         group = [r for r in runs.values() if r["dataset"] == dataset]
+        psnr = {str(n): mean_sd([r["eval"][str(n)]["psnr"] for r in group])
+                for n in noise_levels}
+        color = mean_sd([r["eval"][str(noise_levels[0])]["color_recovery"] for r in group])
+        overlaps = mean_sd([r["overlaps_rg_rb_gb"] for r in group])
         rows.append({
             "dataset": dataset,
             "seeds": [r["seed"] for r in group],
-            "psnr": {str(n): float(np.mean([r["eval"][str(n)]["psnr"] for r in group]))
-                     for n in noise_levels},
-            "color_recovery": float(np.mean(
-                [r["eval"][str(noise_levels[0])]["color_recovery"] for r in group])),
-            "overlaps_rg_rb_gb": np.mean([r["overlaps_rg_rb_gb"] for r in group], 0).tolist(),
+            "psnr": {n: m for n, (m, _) in psnr.items()},
+            "psnr_sd": {n: sd for n, (_, sd) in psnr.items()},
+            "color_recovery": color[0],
+            "color_recovery_sd": color[1],
+            "overlaps_rg_rb_gb": overlaps[0],
+            "overlaps_rg_rb_gb_sd": overlaps[1],
         })
     return rows
 
 
+def print_table(rows: list[dict], noise_levels: list[float]) -> None:
+    print("\nTable I (mean ± sd over seeds): PSNR (dB) at "
+          + ", ".join(f"{100 * n:g}%" for n in noise_levels)
+          + f" test noise | color recovery at {100 * noise_levels[0]:g}% | O_RG O_RB O_GB")
+    for row in rows:
+        print(f"{row['dataset']:<28} seeds {row['seeds']}: "
+              + " ".join(f"{m:.2f}±{row['psnr_sd'][n]:.2f}" for n, m in row["psnr"].items())
+              + f" | {row['color_recovery']:.2f}±{row['color_recovery_sd']:.2f} | "
+              + " ".join(f"{m:.2f}±{sd:.2f}" for m, sd in
+                         zip(row["overlaps_rg_rb_gb"], row["overlaps_rg_rb_gb_sd"])))
+
+
 def main() -> None:
     args = parse_args()
+    if args.from_json:
+        saved = json.loads(args.from_json.read_text())
+        print_table(table(saved["runs"], saved["noise_levels"]), saved["noise_levels"])
+        return
     runs = {}
     for run in args.runs:
         t0 = time.time()
@@ -156,14 +187,7 @@ def main() -> None:
               + "overlaps " + " / ".join(f"{o:.3f}" for o in r["overlaps_rg_rb_gb"])
               + f" ({time.time() - t0:.0f} s)", flush=True)
     rows = table(runs, args.noise_levels)
-    print("\nTable I (mean over seeds): PSNR (dB) at "
-          + ", ".join(f"{100 * n:g}%" for n in args.noise_levels)
-          + f" test noise | color recovery at {100 * args.noise_levels[0]:g}% | O_RG O_RB O_GB")
-    for row in rows:
-        print(f"{row['dataset']:<28} seeds {row['seeds']}: "
-              + " ".join(f"{v:.2f}" for v in row["psnr"].values())
-              + f" | {row['color_recovery']:.2f} | "
-              + " ".join(f"{o:.2f}" for o in row["overlaps_rg_rb_gb"]))
+    print_table(rows, args.noise_levels)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(

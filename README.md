@@ -8,18 +8,25 @@ Code for the experiments in
 Every optimization and every table number in the paper is produced by a script
 here. The optical model is [fouriax](fouriax/README.md), a differentiable
 wave-optics library in JAX, included unchanged (v0.2.2, commit `19b46b4`). The
-paper's runs used earlier fouriax versions with the same optics. With this copy
-the scripts re-evaluate the trained outputs to within $2\times10^{-6}$ (Tables I
-and III). Full reruns with this code reproduce the paper's numbers closely but
-not exactly: proxy objectives within 0.3 % (mutual information) and 6 % (average
-coherence, less than its spread over seeds), Table II within 0.1 % except the two
-unconstrained $\chi = 1$ rows (+1.0 % and −3.6 %), Table I PSNR within 0.5 dB,
-end-to-end and Fig. 5 validation losses 3–9 % lower, Table III 2–6 % lower. The
-designs themselves differ in detail, because the optimizations amplify float-level
-differences between library versions, and Fig. 5 training on a GPU is not bitwise repeatable
-(repeated proxy runs in one installation were identical). The largest difference is in the natural-DIV2K
-PSF overlaps of Table I (0.80/0.73/0.91 instead of 0.35/0.36/0.92), which depend
-on the weak focused core of the defocused 1.300 µm PSF. Plotting code is not included: the scripts save
+end-to-end designs (Fig. 3(c,d), Table I) and the super-pixel spectrometer
+(Fig. 5, Table III) were trained with this copy, five seeds each (0–4): the
+tables give the mean ± standard deviation over the seeds, and the figures show
+the seed with the lowest validation error. Training on a GPU is not bitwise
+repeatable, so a rerun of the same seed gives a different design: seed 0 of
+Fig. 5 trained on two GPUs gave validation errors 13 % apart, as much as the
+spread over seeds, and the natural-DIV2K PSF overlaps of Table I range from 0.18
+to 0.87 between seeds. Compare a rerun with the spread in the tables, not with
+one seed. The proxy designs (Fig. 3(a,b)) and the shape sweep (Fig. 4, Table II)
+used earlier fouriax versions with the same optics. They were rerun in full
+with these scripts and fouriax v0.2.0 (this repository's first commit; v0.2.1
+and v0.2.2 change packaging and the GPU memory of the propagation loop, not its
+optics), not with v0.2.2 itself. Those reruns reproduce the paper closely but not
+exactly: proxy objectives within 0.3 % (mutual
+information) and 6 % (average coherence, less than its spread over seeds), Table
+II within 0.1 % except the two unconstrained $\chi = 1$ rows (+1.0 % and −3.6 %).
+These designs differ in detail, because the optimizations amplify float-level
+differences between library versions (repeated proxy runs in one installation
+were identical). Plotting code is not included: the scripts save
 the arrays and numbers the figures show.
 
 | Paper | Scripts |
@@ -27,7 +34,7 @@ the arrays and numbers the figures show.
 | Fig. 3(a,b): average-coherence and mutual-information designs, LASSO reconstructions | `rgb_incoherent_imager.py`, `rgb_incoherent_imager_l1_decode.py` |
 | Fig. 3(c,d), Table I: end-to-end designs on natural and cartoonized DIV2K | `rgb_e2e_cnn.py` (decoder in `rgb_decoder.py`), `evaluate_rgb_e2e.py` |
 | Fig. 4, Table II: datacube shape and meta-atom model under the mutual-information objective | `svd_shape_sweep.py`, `shape_sweep_table.py` |
-| Fig. 5, Table III: super-pixel spectrometer and its crosstalk | `spectra_e2e.py`, `superpixel_crosstalk.py` |
+| Fig. 5, Table III: super-pixel spectrometer and its crosstalk | `spectra_e2e.py`, `superpixel_crosstalk.py`, `superpixel_seed_table.py` |
 
 All scripts are in `experiments/`; data helpers are in `experiments/data/`.
 
@@ -86,14 +93,16 @@ About 100 s (average coherence) and 30 s (mutual information) per design, and
 
 ### Fig. 3(c,d) and Table I: end-to-end designs
 
-128 px DIV2K, $z = 2000$ µm, 200 epochs. Two seeds on each of the natural and
+128 px DIV2K, $z = 2000$ µm, 200 epochs. Five seeds on each of the natural and
 the cartoonized (`c16_l4`: 16 colours, 4 intensity levels) shards; Fig. 3 shows
-seed 0, Table I averages the two seeds.
+the seed with the highest validation PSNR (4 natural, 2 cartoonized), and Table I
+gives the mean ± standard deviation over the five, as the evaluation script
+prints them (`--from-json table_i.json` prints the table again without evaluating).
 
 ```bash
 D=experiments/data/DIV2K
 for set in div2k_nx128_shards div2k_c16_l4_nx128_shards; do
-  for seed in 0 1; do
+  for seed in 0 1 2 3 4; do
     .venv/bin/python experiments/rgb_e2e_cnn.py --train-npz $D/$set --valid-npz $D/$set \
       --seed $seed --artifacts-dir experiments/artifacts/rgb_e2e/${set%_nx128_shards}_seed$seed
   done
@@ -130,17 +139,30 @@ and the mean overlap between band PSFs.
 ### Fig. 5 and Table III: super-pixel spectrometer
 
 Indian Pines, 94 bands in 800–1700 nm, 20×20 pillars over a 4×4 detector patch
-at $z = 3$ µm, trained with a 5×5 periodic tiling and a scan-line hold-out.
+at $z = 3$ µm, trained with a 5×5 periodic tiling and a scan-line hold-out. The
+paper trains seeds 0–4 (`--seed`, default 0); Fig. 5 shows seed 1, the lowest
+validation error, and Table III gives the mean ± standard deviation over the five.
 
 ```bash
-.venv/bin/python experiments/spectra_e2e.py --artifacts-dir experiments/artifacts/fig5/run
-.venv/bin/python experiments/superpixel_crosstalk.py --run-dir experiments/artifacts/fig5/run \
-  --out experiments/artifacts/fig5/crosstalk --domains 3 5 7 11 --draws 10 --noise-draws 5 \
-  --table-levels 0.02 0.05 0.1 --noise-sweep 0 0.005 0.01 0.02 0.05 0.1 0.2 0.5
+for seed in 0 1 2 3 4; do
+  R=experiments/artifacts/fig5/seed$seed
+  .venv/bin/python experiments/spectra_e2e.py --seed $seed --artifacts-dir $R/run
+  .venv/bin/python experiments/superpixel_crosstalk.py --run-dir $R/run --out $R/crosstalk \
+    --domains 3 5 7 11 --draws 10 --noise-draws 5 --table-levels 0.02 0.05 0.1 \
+    --noise-sweep 0 0.005 0.01 0.02 0.05 0.1 0.2 0.5
+done
 ```
 
-Training: 37 min on an A100 for the paper run (34 GB peak GPU memory, with
-an earlier fouriax). This version needs 6.9 GB: 45 min on an RTX 4080 SUPER (16 GB).
+Table III over the seeds (mean ± standard deviation, and the per-seed crosstalk
+increases quoted in Sec. 4.3), from the crosstalk report of each seed, in a second:
+
+```bash
+.venv/bin/python experiments/superpixel_seed_table.py \
+  --reports experiments/artifacts/fig5/seed{0,1,2,3,4}/crosstalk/crosstalk_report.json --out table_iii.json
+```
+
+Training: about 23 min per seed on an A100 with this version (an earlier run
+with an older fouriax took 37 min and 34 GB of peak GPU memory). This version needs 6.9 GB: 45 min on an RTX 4080 SUPER (16 GB).
 On smaller GPUs, set `XLA_PYTHON_CLIENT_ALLOCATOR=platform`: with JAX's default
 memory pool, setup fragments the GPU memory and runs out on a 12 GB RTX 3060 (the
 16 GB run above used it too). On a CPU
